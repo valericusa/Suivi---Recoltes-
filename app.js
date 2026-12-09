@@ -7,6 +7,17 @@
   const gramsPretty = n => n >= 1000 ? pretty(n) : n.toLocaleString('fr-FR') + ' g';
   const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+  const displayDate = iso => iso.split('-').reverse().join('/');
+  function harvestDate(){
+    const raw=$('harvest-date').value.trim();
+    const parts=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)||raw.match(/^(\d{2})(\d{2})(\d{4})$/);
+    if(!parts)return null;
+    const [,d,m,y]=parts;
+    const iso=y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0');
+    if(iso<'2018-01-01'||iso>'2199-12-31')return null;
+    const date=new Date(iso+'T00:00:00Z');
+    return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso?iso:null;
+  }
   const readableDate = value => { const [y,m,d]=value.split('-').map(Number); return new Date(y,m-1,d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}); };
   const clone = obj => JSON.parse(JSON.stringify(obj));
   let state;
@@ -70,7 +81,14 @@
   function entriesForDate(date){return state.entries.filter(e=>e.date===date).sort((a,b)=>b.createdAt?.localeCompare(a.createdAt||'')||0);}
   function entryMarkup(e){return `<div class="entry-row"><span class="entry-name">${escapeHtml(productName(e.product))}</span><span class="entry-weight">${escapeHtml(gramsPretty(e.grams))}</span><span class="entry-actions"><button type="button" class="icon-button" data-edit="${escapeHtml(e.id)}" title="Modifier" aria-label="Modifier la pesée">✎</button><button type="button" class="icon-button" data-delete="${escapeHtml(e.id)}" title="Supprimer" aria-label="Supprimer la pesée">×</button></span></div>`;}
   function renderDay(){
-    const date=$('harvest-date').value||localDate(); const rows=entriesForDate(date);
+    const date=harvestDate();
+    if(!date){
+      $('daily-title').textContent='Récoltes du jour';
+      $('daily-summary').textContent='';
+      $('daily-entries').textContent='Saisissez une date valide pour voir les pesées.';
+      return;
+    }
+    const rows=entriesForDate(date);
     $('daily-title').textContent=`Récoltes du ${date.split('-').reverse().join('/')}`;
     $('daily-summary').textContent=pretty(rows.reduce((s,r)=>s+r.grams,0));
     $('daily-entries').innerHTML=rows.length?rows.map(entryMarkup).join(''):'<div class="empty">Aucune pesée enregistrée à cette date.</div>';
@@ -247,7 +265,7 @@
   function cancelEdit(){editingId=null;$('submit-entry').textContent='+ Ajouter la récolte';$('cancel-edit').hidden=true;$('harvest-weight').value='';}
   function editRecord(id){
     const record=state.entries.find(x=>x.id===id);if(!record)return;
-    editingId=id; $('harvest-date').value=record.date;$('harvest-product').value=record.product;
+    editingId=id; $('harvest-date').value=displayDate(record.date);$('harvest-product').value=record.product;
     $('harvest-weight').value=$('harvest-unit').value==='kg' ? String(record.grams/1000).replace('.',',') : String(record.grams);
     $('submit-entry').textContent='✓ Enregistrer la modification';$('cancel-edit').hidden=false;
     markQuick();showView('saisie');$('harvest-weight').focus();
@@ -260,13 +278,11 @@
     selectedWeek=null;if(editingId===id)cancelEdit();renderAll();notify('Pesée supprimée. Les statistiques ont été recalculées.');
   }
   function saveEntry(event){
-    event.preventDefault();const date=$('harvest-date').value, product=$('harvest-product').value;
+    event.preventDefault();const date=harvestDate(), product=$('harvest-product').value;
     const amount=Number($('harvest-weight').value.replace(/\s/g,'').replace(',','.'));
     const grams=Math.round(amount*($('harvest-unit').value==='kg'?1000:1));
-    const parsedDate=new Date(`${date}T12:00:00`);
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsedDate.getTime())||parsedDate.getFullYear()!==Number(date.slice(0,4))||parsedDate.getMonth()+1!==Number(date.slice(5,7))||parsedDate.getDate()!==Number(date.slice(8,10))||date<'2018-01-01'||date>'2199-12-31'){
-      notify('Choisissez une date de récolte valide à partir de 2018.',true);return;
-    }
+    if(!date){notify('Saisissez une date valide à partir de 2018, au format JJ/MM/AAAA.',true);$('harvest-date').focus();return;}
+    $('harvest-date').value=displayDate(date);
     if(!state.products.some(p=>p.id===product)||!Number.isSafeInteger(grams)||grams<=0||grams>100000000){notify('Indiquez une quantité positive valide, en grammes ou en kilogrammes.',true);return;}
     const before=clone(state);
     if(editingId){const r=state.entries.find(x=>x.id===editingId);if(r){r.date=date;r.product=product;r.grams=grams;}}
@@ -321,7 +337,7 @@
   function bind(){
     document.querySelector('.nav').addEventListener('click', e=>{const b=e.target.closest('[data-view]');if(b)showView(b.dataset.view);});
     $('entry-form').addEventListener('submit',saveEntry);
-    $('harvest-date').addEventListener('change',renderDay);
+    $('harvest-date').addEventListener('change',()=>{const date=harvestDate();if(date)$('harvest-date').value=displayDate(date);renderDay();});
     $('harvest-product').addEventListener('change',markQuick);
     $('cancel-edit').addEventListener('click',cancelEdit);
     $('quick-products').addEventListener('click',e=>{const button=e.target.closest('[data-quick]');if(button){$('harvest-product').value=button.dataset.quick;markQuick();$('harvest-weight').focus();}});
@@ -337,7 +353,7 @@
   }
   function start(){
     if(!seed){alert('Impossible de charger les données historiques.');return;}
-    state=loadData();$('harvest-date').value=localDate();$('harvest-date').min='2018-01-01';$('harvest-date').max='2199-12-31';populateProducts();populateYears();bind();renderAll();
+    state=loadData();$('harvest-date').value=displayDate(localDate());populateProducts();populateYears();bind();renderAll();
     if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   }
   start();

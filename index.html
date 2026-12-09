@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./styles.css">
   <title>Suivi Récoltes</title>
   <script defer src="./history-data.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=1.4.1"></script>
 </head>
 <body>
   <div class="shell">
@@ -35,7 +35,8 @@
           <form id="entry-form" class="panel entry-panel">
             <div class="section-mini">Nouvelle pesée</div>
             <label for="harvest-date">Date de la récolte</label>
-            <input id="harvest-date" type="date" required>
+            <input id="harvest-date" type="text" inputmode="numeric" autocomplete="off" placeholder="JJ/MM/AAAA" aria-describedby="harvest-date-help" required>
+            <p class="footnote" id="harvest-date-help">Au clavier : 15072023 pour le 15/07/2023. Saisies possibles dès 2018.</p>
             <label for="harvest-product">Produit</label>
             <select id="harvest-product" required></select>
             <div class="split-label"><label for="harvest-weight">Quantité</label><span>Virgule acceptée</span></div>
@@ -90,7 +91,7 @@
         </div>
       </section>
     </main>
-    <footer>Suivi Récoltes · Version 1.4 · Gratuit · Fonctionne hors connexion après installation</footer>
+    <footer>Suivi Récoltes · Version 1.4.1 · Gratuit · Fonctionne hors connexion après installation</footer>
   </div>
   <section id="annual-print" aria-label="Bilan annuel imprimable"></section>
 </body>
