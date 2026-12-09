@@ -31,3 +31,28 @@ textarea:focus-visible{outline:3px solid #9cce8c;outline-offset:2px}
 /* V1.3 : actions de sauvegarde et graphiques regroupés */
 .backup-actions { display: grid; gap: 16px; max-width: 640px; }
 .backup-actions button { margin: 0; width: 100%; }
+
+/* Bilan annuel : écran léger, tableau complet dans l'aperçu d'impression. */
+.annual-print-panel{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.annual-print-panel h3{margin:0 0 4px}
+.annual-print-panel p{margin:0}
+.annual-print-panel button:disabled{opacity:.55;cursor:default}
+#annual-print{display:none}
+@page{size:A4 landscape;margin:10mm}
+@media print{
+  body{margin:0;background:#fff;color:#161d17;font:9pt/1.3 system-ui,sans-serif}
+  .shell{display:none!important}
+  #annual-print{display:block}
+  #annual-print header{margin:0 0 4mm}
+  #annual-print header p{margin:0 0 1mm}
+  #annual-print h1{font-size:20pt;margin:0 0 1.5mm;color:#225b43}
+  #annual-print table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:8pt}
+  #annual-print thead{display:table-header-group}
+  #annual-print tfoot{display:table-row-group}
+  #annual-print tr{break-inside:avoid}
+  #annual-print th,#annual-print td{border:1px solid #97a39a;padding:1.6mm .9mm;text-align:right;overflow-wrap:anywhere}
+  #annual-print th:first-child{width:37mm;text-align:left}
+  #annual-print .annual-sum,#annual-print .archive-sum{width:21mm;font-weight:700}
+  #annual-print thead,#annual-print tfoot,#annual-print .annual-sum{background:#e8f0e9;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #annual-print tfoot th{border-top:2px solid #225b43}
+}

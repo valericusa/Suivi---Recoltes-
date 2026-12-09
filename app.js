@@ -59,7 +59,7 @@
     markQuick();
   }
   function markQuick(){document.querySelectorAll('[data-quick]').forEach(b=>b.classList.toggle('is-selected',b.dataset.quick===$('harvest-product').value));}
-  function availableYears(){ const years=new Set(seed.archive.map(r=>r.year)); years.add(2026); years.add(new Date().getFullYear()); state.entries.forEach(x=>years.add(Number(x.date.slice(0,4)))); Object.keys(state.yearNotes||{}).forEach(y=>years.add(Number(y))); return [...years].sort((a,b)=>a-b); }
+  function availableYears(){ const years=new Set([...seed.archive,...state.archive].map(r=>r.year)); years.add(2026); years.add(new Date().getFullYear()); state.entries.forEach(x=>years.add(Number(x.date.slice(0,4)))); Object.keys(state.yearNotes||{}).forEach(y=>years.add(Number(y))); return [...years].sort((a,b)=>a-b); }
   function populateYears(){
     for(const id of ['journal-year','stats-year']){
       const original=$(id).value || '2026';
@@ -79,16 +79,66 @@
     const year=Number($('journal-year').value); const product=$('journal-product').value;
     const filtered=state.entries.filter(r=>Number(r.date.slice(0,4))===year&&(!product||r.product===product)).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt?.localeCompare(a.createdAt||'')||0);
     $('journal-summary').innerHTML=`<p class="journal-total">${filtered.length} pesée${filtered.length>1?'s':''} · ${pretty(filtered.reduce((s,x)=>s+x.grams,0))}</p>`;
-    if(!filtered.length){$('journal-list').innerHTML='<div class="empty">Aucune récolte quotidienne pour cette sélection.<br>Les années 2018 à 2025 ne comportent que des totaux annuels dans le fichier d’origine.</div>';return;}
+    if(!filtered.length){$('journal-list').innerHTML='<div class="empty">Aucune récolte quotidienne pour cette sélection.<br>Les anciens totaux Excel sans date sont consultables dans les statistiques.</div>';return;}
     const groups=new Map(); for(const e of filtered){if(!groups.has(e.date))groups.set(e.date,[]);groups.get(e.date).push(e);}
     $('journal-list').innerHTML=[...groups].map(([day,records])=>`<div class="day-block"><div class="day-heading"><span>${escapeHtml(readableDate(day))}</span><span>${escapeHtml(pretty(records.reduce((s,x)=>s+x.grams,0)))}</span></div>${records.map(e=>`<div class="journal-row">${entryMarkup(e)}</div>`).join('')}</div>`).join('');
   }
   function aggregate(){
     const byYear=new Map();
     const add=(year,product,grams)=>{if(!byYear.has(year))byYear.set(year,new Map());const byProduct=byYear.get(year);byProduct.set(product,(byProduct.get(product)||0)+grams);};
-    for(const r of state.archive)add(r.year,r.product,r.grams);
-    for(const r of state.entries)add(Number(r.date.slice(0,4)),r.product,r.grams);
+    const archived=new Map();
+    for(const r of state.archive){
+      add(r.year,r.product,r.grams);
+      if(!archived.has(r.year))archived.set(r.year,new Set());
+      if(r.grams>0)archived.get(r.year).add(r.product);
+    }
+    for(const r of state.entries){
+      const year=Number(r.date.slice(0,4));
+      // Une ressaisie d'une archive peut être partielle. Ne pas l'ajouter au total Excel du même produit.
+      if(!archived.get(year)?.has(r.product))add(year,r.product,r.grams);
+    }
     return byYear;
+  }
+
+  const MONTHS=['Janv.','Févr.','Mars','Avr.','Mai','Juin','Juil.','Août','Sept.','Oct.','Nov.','Déc.'];
+  const kilos=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
+  const amountCell=n=>n?kilos.format(n/1000):'—';
+  function annualReport(year){
+    const products=new Map(), months=Array(12).fill(0);
+    let dated=0, archived=0;
+    const rowFor=id=>{
+      if(!products.has(id))products.set(id,{label:productName(id),months:Array(12).fill(0),dated:0,archived:0});
+      return products.get(id);
+    };
+    for(const e of state.entries){
+      if(Number(e.date.slice(0,4))!==year)continue;
+      const month=Number(e.date.slice(5,7))-1;
+      if(month<0||month>11||!Number.isInteger(month))continue;
+      const r=rowFor(e.product);
+      r.months[month]+=e.grams;r.dated+=e.grams;months[month]+=e.grams;dated+=e.grams;
+    }
+    for(const e of state.archive){
+      if(e.year!==year||!e.grams)continue;
+      rowFor(e.product).archived+=e.grams;archived+=e.grams;
+    }
+    return {products:[...products.values()].sort((a,b)=>a.label.localeCompare(b.label,'fr')),months,dated,archived};
+  }
+  function renderAnnualPrint(year){
+    const r=annualReport(year), mixed=r.dated>0&&r.archived>0;
+    const note=mixed?'Les totaux Excel non datés sont montrés à part. Ils ne sont pas ajoutés aux saisies, qui peuvent reprendre les mêmes récoltes.'
+      :r.archived?'Le fichier Excel ne fournit que des totaux annuels. Aucune quantité ne peut être attribuée à un mois sans saisie datée.'
+      :'Seules les pesées datées de cette année sont comptées.';
+    $('annual-print-summary').textContent=r.dated?`${year} · ${pretty(r.dated)} saisis par mois${mixed?' · archives séparées':''}`:
+      r.archived?`${year} · ${pretty(r.archived)} dans les archives Excel, sans détail mensuel`:`${year} · aucune récolte enregistrée`;
+    const cells=(row,isTotal=false)=>{
+      const tag=isTotal?'th':'td';
+      const cell=(n,c='')=>`<${tag}${c?' class="'+c+'"':''}>${amountCell(n)}</${tag}>`;
+      return `<tr><th scope="row">${escapeHtml(row.label)}</th>${row.months.map(n=>cell(n)).join('')}${cell(r.dated?row.dated:row.archived,'annual-sum')}${mixed?cell(row.archived,'archive-sum'):''}</tr>`;
+    };
+    $('annual-print').innerHTML=`<header><p>Suivi Récoltes</p><h1>Bilan annuel ${year}</h1><p>Quantités en kg · ${note}</p></header>`+(r.products.length?
+      `<table><thead><tr><th scope="col">Produit</th>${MONTHS.map(m=>`<th scope="col">${m}</th>`).join('')}<th scope="col" class="annual-sum">${mixed?'Total saisi':'Total annuel'}</th>${mixed?'<th scope="col" class="archive-sum">Total Excel</th>':''}</tr></thead><tbody>${r.products.map(row=>cells(row)).join('')}</tbody><tfoot>${cells({...r,label:'Total de l’année'},true)}</tfoot></table>`
+      :'<p>Aucune récolte enregistrée pour cette année.</p>');
+    $('print-annual').disabled=!r.products.length;
   }
   // Notes d'une année : conservées dans le même état local et dans les sauvegardes JSON.
   function renderObservation(year){
@@ -164,12 +214,13 @@
     const year=Number($('stats-year').value), product=$('stats-product').value;
     const agg=aggregate();
     renderObservation(year);
+    renderAnnualPrint(year);
     renderWeekly(year,product);
     const data=agg.get(year)||new Map();
     const total=[...data.values()].reduce((a,b)=>a+b,0);
     const grandTotal=[...agg.values()].flatMap(x=>[...x.values()]).reduce((a,b)=>a+b,0);
     const tops=[...data].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
-    const latestYear=year<=2025?'Archives Excel':'Saisie quotidienne';
+    const latestYear=state.archive.some(r=>r.year===year&&r.grams>0)?'Archives Excel et saisies sans doublon':'Saisie quotidienne';
     $('stats-cards').innerHTML=`<div class="metric"><small>Récoltes ${year}</small><strong>${escapeHtml(pretty(total))}</strong><span>${latestYear}</span></div><div class="metric"><small>Total depuis 2018</small><strong>${escapeHtml(pretty(grandTotal))}</strong><span>Toutes les années</span></div><div class="metric"><small>Produit n°1 en ${year}</small><strong>${tops.length?escapeHtml(productName(tops[0][0])):'—'}</strong><span>${tops.length?escapeHtml(pretty(tops[0][1])):'Pas encore de récolte'}</span></div>`;
     const ymax=Math.max(0,...availableYears().map(y=>(agg.get(y)||new Map()).get(product)||0));
     $('chart-title').textContent=`${productName(product)} · évolution annuelle`;
@@ -213,8 +264,8 @@
     const amount=Number($('harvest-weight').value.replace(/\s/g,'').replace(',','.'));
     const grams=Math.round(amount*($('harvest-unit').value==='kg'?1000:1));
     const parsedDate=new Date(`${date}T12:00:00`);
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsedDate.getTime())||parsedDate.getFullYear()!==Number(date.slice(0,4))||date<'2026-01-01'){
-      notify('Les saisies quotidiennes commencent en 2026. Choisissez une date valide.',true);return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsedDate.getTime())||parsedDate.getFullYear()!==Number(date.slice(0,4))||parsedDate.getMonth()+1!==Number(date.slice(5,7))||parsedDate.getDate()!==Number(date.slice(8,10))||date<'2018-01-01'||date>'2199-12-31'){
+      notify('Choisissez une date de récolte valide à partir de 2018.',true);return;
     }
     if(!state.products.some(p=>p.id===product)||!Number.isSafeInteger(grams)||grams<=0||grams>100000000){notify('Indiquez une quantité positive valide, en grammes ou en kilogrammes.',true);return;}
     const before=clone(state);
@@ -277,6 +328,7 @@
     for(const id of ['daily-entries','journal-list']) $(id).addEventListener('click',e=>{const edit=e.target.closest('[data-edit]');const del=e.target.closest('[data-delete]');if(edit)editRecord(edit.dataset.edit);if(del)deleteRecord(del.dataset.delete);});
     $('journal-year').addEventListener('change',renderJournal);$('journal-product').addEventListener('change',renderJournal);
     $('stats-year').addEventListener('change',()=>{selectedWeek=null;renderStats();});$('stats-product').addEventListener('change',()=>{selectedWeek=null;renderStats();});
+    $('print-annual').addEventListener('click',()=>{renderAnnualPrint(Number($('stats-year').value));window.print();});
     $('year-observation').addEventListener('input',updateObservation);
     $('weekly-chart').addEventListener('click',e=>{const btn=e.target.closest('[data-week]');if(btn)selectWeek(Number(btn.dataset.week),calendarWeeks(Number($('stats-year').value),$('stats-product').value));});
     $('share-backup').addEventListener('click',backupShare);
@@ -285,7 +337,7 @@
   }
   function start(){
     if(!seed){alert('Impossible de charger les données historiques.');return;}
-    state=loadData();$('harvest-date').value=localDate();populateProducts();populateYears();bind();renderAll();
+    state=loadData();$('harvest-date').value=localDate();$('harvest-date').min='2018-01-01';$('harvest-date').max='2199-12-31';populateProducts();populateYears();bind();renderAll();
     if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   }
   start();
