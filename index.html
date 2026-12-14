@@ -8,11 +8,11 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=1.6.0">
   <title>Suivi Récoltes</title>
   <script defer src="./history-data.js"></script>
-  <script defer src="./drive.js"></script>
-  <script defer src="./app.js?v=1.5.0"></script>
+  <script defer src="./drive.js?v=1.6.0"></script>
+  <script defer src="./app.js?v=1.6.0"></script>
 </head>
 <body>
   <div class="shell">
@@ -25,7 +25,9 @@
       <button type="button" data-view="journal" class="nav-btn">📅 Journal</button>
       <button type="button" data-view="stats" class="nav-btn">📊 Statistiques</button>
       <button type="button" data-view="donnees" class="nav-btn">💾 Sauvegarde</button>
+      <button type="button" data-view="bilan" class="nav-btn">📈 Comparer</button>
     </nav>
+    <div id="cloudLine" hidden><span id="cloudState" role="status"></span><button id="now">Synchroniser</button></div>
     <main>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 
@@ -83,6 +85,27 @@
         <div class="panel"><h3>Production totale, année par année</h3><div id="yearly-totals"></div></div>
         <p class="footnote">Les totaux Excel non datés restent la référence pour les produits archivés. Les pesées saisies pour ces mêmes produits figurent séparément dans le bilan annuel, sans double comptage.</p>
       </section>
+      <section id="view-bilan" class="view" hidden>
+        <div class="section-title"><h2>Comparer les récoltes</h2><button id="clearDash">Réinitialiser</button></div>
+        <div id="filters16">
+          <label>Année A<select id="aYear"></select></label><label>Année B<select id="bYear"></select></label>
+          <label>Produit<select id="crop16"></select></label>
+          <label>Période<select id="range16"><option value="full">Années entières</option><option value="today">À la date du jour</option><option value="summer">Juin à septembre</option><option value="closed">Mois écoulés</option></select></label>
+        </div>
+        <div id="tot16"></div>
+        <div class="panel">
+          <div class="head16"><h3 id="caption16"></h3><div><button id="month16">Mensuel</button><button id="cum16">Cumulé</button></div></div>
+          <div id="chart16"></div><div id="detail16" aria-live="polite"></div>
+          <p class="footnote">Touche un mois pour lire les poids exacts. Cette comparaison utilise les pesées datées. Les totaux historiques sans date restent dans Statistiques.</p>
+          <p id="coverage16"></p>
+        </div>
+        <div class="pair16">
+          <div class="panel"><h3 id="rankTitle"></h3><div id="rank16"></div><button id="more16"></button></div>
+          <div class="panel"><h3>Temps forts</h3><p id="best16"></p><p id="notes16"></p><h3>Valeur estimée</h3>
+            <label id="costLabel" for="cost16"></label><input id="cost16" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Prix moyen en €/kg"><output id="value16"></output><small>Estimation hors frais de culture.</small>
+          </div>
+        </div>
+      </section>
       <section id="view-donnees" class="view" hidden>
         <div class="section-title"><div><h2>Sauvegarde</h2></div></div>
         <div class="panel drive" id="drive">
@@ -90,11 +113,13 @@
           <div id="target"></div>
           <p id="sync" role="status">Vérification en attente.</p>
           <div id="remote" hidden>
+            <label class="auto16"><input id="auto16" type="checkbox"> Synchronisation automatique</label>
+            <small>Après connexion, les changements sont envoyés après 5 secondes. Les autres appareils sont vérifiés au retour et chaque minute tant que cette page est visible. Attends la confirmation avant de fermer.</small>
             <button class="button-primary" id="send">Sauvegarder sur Drive</button>
             <button class="button-secondary" id="check">Vérifier les versions</button>
             <label for="versions">Historique des sauvegardes Drive</label>
             <select id="versions"></select>
-            <button class="button-secondary" id="take">Restaurer la version choisie</button>
+            <button class="button-secondary" id="resolve16" hidden>Résoudre les versions concurrentes</button><button class="button-secondary" id="take">Restaurer la version choisie</button>
           </div>
           <details id="settings"><summary>Configurer Google Drive</summary>
             <p>Origine à autoriser dans Google Cloud<br><strong id="origin"></strong></p>
@@ -117,7 +142,7 @@
         </div>
       </section>
     </main>
-    <footer>Suivi Récoltes · Version 1.5.0 · Gratuit · Fonctionne hors connexion après installation</footer>
+    <footer>Suivi Récoltes · Version 1.6.0 · Gratuit · Fonctionne hors connexion après installation</footer>
   </div>
   <section id="annual-print" aria-label="Bilan annuel imprimable"></section>
 </body>

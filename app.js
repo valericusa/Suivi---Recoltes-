@@ -46,8 +46,13 @@
       return data;
     } catch(e){ alert('La sauvegarde locale est illisible. Un catalogue vierge sera chargé. Ne supprimez pas votre fichier de sauvegarde Drive.'); return {...clone(seed),yearNotes:{}}; }
   }
-  function store(){
-    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  let stored=localStorage.getItem(KEY);
+  function store(imported=false){
+    if(stored!==localStorage.getItem(KEY)){alert('Modifications dans une autre fenêtre. Recharge cette page avant toute saisie.');return false}
+    try { const raw=JSON.stringify(state);
+    if(imported)window.dispatchEvent(new Event('pauseHarvest'));
+    localStorage.setItem(KEY, raw);stored=raw;
+    window.dispatchEvent(new Event('harvestChange'));return true; }
     catch(e){ alert('Impossible d’enregistrer sur cet appareil. Vérifiez l’espace libre et sauvegardez vos données.'); return false; }
   }
   function notify(message, isError=false){ const el=$('notice');el.textContent=message;el.hidden=false;el.classList.toggle('error',isError); }
@@ -173,7 +178,7 @@
       if(before === undefined)delete state.yearNotes[year];else state.yearNotes[year]=before;
       $('observation-status').textContent='Enregistrement impossible : vos modifications ne sont pas sauvegardées.';
     }else{
-      $('observation-status').textContent='✓ Observation enregistrée sur cette tablette · à sauvegarder sur Drive.';
+      $('observation-status').textContent='✓ Observation enregistrée sur cet appareil.';
     }
   }
   // Regroupement lundi-dimanche (jour civil) ; les semaines limitrophes
@@ -254,7 +259,7 @@
   }
   function renderAll(){populateYears();renderDay();renderJournal();renderStats();}
   function showView(name){
-    activeView=name;
+    activeView=name;if(name==='bilan')dashboard();
     $('notice').hidden=true;
     $('notice').textContent='';
     document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==`view-${name}`);
@@ -320,7 +325,7 @@
       if(!confirm(`Restaurer ${imported.entries.length} pesée(s) quotidiennes, ${imported.archive.length} lignes historiques et ${Object.keys(imported.yearNotes||{}).length} observation(s) annuelle(s) ?\n\nToutes les saisies ET observations actuellement présentes sur cet appareil seront remplacées. Continuez ?`))return;
       for(const p of seed.products) if(!imported.products.some(x=>x.id===p.id)) imported.products.push(clone(p));
       const previous=state;state={app:'suivi-recoltes',format:1,archive:imported.archive,entries:imported.entries,products:imported.products,yearNotes:imported.yearNotes||{}};
-      if(!store()){state=previous;return;}
+      if(!store(true)){state=previous;return;}
       selectedWeek=null;cancelEdit();populateProducts();renderAll();notify('Sauvegarde restaurée. Historique et statistiques recalculés.');
     }catch(e){notify(`Restauration impossible : ${e.message}`,true);}
     finally{event.target.value='';}
@@ -351,11 +356,84 @@
     $('restore-backup').addEventListener('click',()=>$('restore-file').click());
     $('restore-file').addEventListener('change',restoreFile);$('add-product').addEventListener('click',addProduct);
   }
+  let cum=false,expanded=false,month=null;
+  function dashboard(){
+    const now=new Date(),yy=now.getFullYear(),years=[...new Set([yy-1,yy,...state.entries.map(e=>Number(e.date.slice(0,4)))])].sort((a,b)=>a-b);
+    for(const id of ['aYear','bYear']){
+      const el=$(id),prev=+el.value;
+      el.replaceChildren(...years.map(y=>new Option(y,y)));
+      el.value=years.includes(prev)?prev:yy-(id==='aYear'?1:0);
+      el.onchange=()=>{month=null;dashboard()};
+    }
+    const a=+$('aYear').value,b=+$('bYear').value,range=$('range16').value;
+    const sel=$('crop16'),prev=sel.value;
+    sel.replaceChildren(new Option('Tous les produits',''),...productsSorted().map(p=>new Option(p.label,p.id)));
+    if(state.products.some(p=>p.id===prev))sel.value=prev;
+    const k=sel.value,first=range==='summer'?5:0,end=range==='summer'?9:range==='today'?now.getMonth()+1:range==='closed'?now.getMonth():12;
+    const names='Janvier Février Mars Avril Mai Juin Juillet Août Septembre Octobre Novembre Décembre'.split(' ');
+    const kg=g=>(g/1000).toLocaleString('fr-FR'),signed=g=>(g>0?'+':'')+kg(g),sum=x=>x.reduce((s,n)=>s+n,0);
+    const values=y=>{
+      const rows=Array(12).fill(0),rank=new Map();let last='';
+      for(const e of state.entries){
+        if(+e.date.slice(0,4)!==y)continue;
+        if(e.date>last)last=e.date;
+        const i=+e.date.slice(5,7)-1;
+        if(i<first||i>=end||(range==='today'&&e.date.slice(5)>localDate().slice(5)))continue;
+        rank.set(e.product,(rank.get(e.product)||0)+e.grams);
+        if(!k||k===e.product)rows[i]+=e.grams;
+      }
+      return {x:rows.slice(first,end),total:sum(rows),rank:[...rank].sort((p,q)=>q[1]-p[1]),last:last?displayDate(last):'aucune'};
+    };
+    const A=values(a),B=values(b),delta=B.total-A.total;
+    const pct=A.total?(delta/A.total).toLocaleString('fr-FR',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'}):'—';
+    $('tot16').innerHTML=[a+' · kg',b+' · kg','Évolution'].map((t,i)=>'<div><small>'+t+'</small><b>'+[kg(A.total),kg(B.total),pct][i]+'</b></div>').join('');
+    $('coverage16').textContent='Dernières pesées du jardin · '+A.last+' / '+B.last+'. Écart sur la période · '+signed(delta)+' kg.';
+    $('caption16').textContent=(k?productName(k):'Toutes les récoltes')+' · kg';
+    const convert=x=>cum?x.map((v,i)=>sum(x.slice(0,i+1))):x,u=convert(A.x),v=convert(B.x);
+    const raw=Math.max(40,...u,...v)/4,base=10**Math.floor(Math.log10(raw)),step=base*[1,2,2.5,5,10].find(n=>n*base>=raw);
+    const plot=$('chart16');plot.replaceChildren();
+    for(let i=0;i<5;i++)plot.insertAdjacentHTML('beforeend','<div class="tick16" style="bottom:'+i*25+'%"><span>'+kg(i*step)+'</span></div>');
+    function choose(i){
+      month=i;plot.querySelectorAll('button').forEach((el,j)=>el.classList.toggle('active',i===j));
+      $('detail16').textContent=(cum?'Cumul · ':'')+names[first+i]+' · '+signed(v[i]-u[i])+' kg\n'+a+' · '+kg(u[i])+' kg   /   '+b+' · '+kg(v[i])+' kg';
+    }
+    u.forEach((g,i)=>{
+      const el=document.createElement('button'),name=names[first+i];el.setAttribute('aria-label',name+' · '+kg(g)+' et '+kg(v[i])+' kg');
+      el.innerHTML='<i style="height:'+25*g/step+'%"></i><i style="height:'+25*v[i]/step+'%"></i><span>'+name.slice(0,innerWidth<620&&u.length>6?1:3)+'</span>';
+      el.onclick=()=>choose(i);plot.append(el);
+    });
+    if(u.length)choose(month!==null&&month<u.length?month:cum?u.length-1:v.indexOf(Math.max(...v)));
+    else $('detail16').textContent='Aucun mois complet cette année.';
+    const best=x=>x.total?names[first+x.x.indexOf(Math.max(...x.x))]+' · '+kg(Math.max(...x.x))+' kg':'Aucune pesée';
+    $('best16').textContent=a+' · '+best(A)+'\n'+b+' · '+best(B);
+    $('notes16').textContent=[...new Set([a,b])].filter(y=>state.yearNotes[y]).map(y=>y+' · '+state.yearNotes[y]).join('\n');
+    $('rankTitle').textContent='Classement du jardin · '+b;
+    $('rank16').textContent=B.rank.length?'':'Aucune pesée pour cette période.';
+    B.rank.slice(0,expanded?undefined:5).forEach(([id,g])=>{
+      const el=document.createElement('button');el.innerHTML='<b>'+kg(g)+' kg</b>'+escapeHtml(productName(id))+'<i style="width:'+100*g/B.rank[0][1]+'%"></i>';
+      el.onclick=()=>{sel.value=id;sel.onchange();$('filters16').scrollIntoView()};$('rank16').append(el);
+    });
+    $('more16').hidden=B.rank.length<=5;$('more16').textContent=expanded?'Réduire':'Voir les '+B.rank.length+' produits';
+    $('more16').onclick=()=>{expanded=!expanded;dashboard()};
+    $('costLabel').textContent=(k?productName(k):'Tout le jardin')+' · '+b+' · '+kg(B.total)+' kg';
+    const price=$('cost16');price.oninput=()=>{$('value16').textContent=price.valueAsNumber>=0?(price.valueAsNumber*B.total/1000).toLocaleString('fr-FR',{style:'currency',currency:'EUR'}):'—'};price.oninput();
+    sel.onchange=()=>{price.value='';month=null;dashboard()};
+    $('range16').onchange=()=>{month=null;dashboard()};
+    for(const [id,flag] of [['month16',false],['cum16',true]]){
+      $(id).classList.toggle('on',cum===flag);$(id).onclick=()=>{cum=flag;month=null;dashboard()};
+    }
+    $('clearDash').onclick=()=>{cum=expanded=false;month=null;sel.value=price.value='';$('range16').value='full';$('aYear').value=yy-1;$('bYear').value=yy;dashboard()};
+  }
   function start(){
     if(!seed){alert('Impossible de charger les données historiques.');return;}
     state=loadData();$('harvest-date').value=displayDate(localDate());populateProducts();populateYears();bind();renderAll();
     if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   }
   start();
-  window.initHarvestDrive?.({read:()=>clone(state),valid:isValidState,key:KEY,apply:d=>{localStorage.setItem(KEY,JSON.stringify(d));location.reload()}});
+  window.initHarvestDrive?.({read:()=>clone(state),valid:isValidState,key:KEY,
+    ready:()=>!editingId&&!$('harvest-weight').value&&!['harvest-date','harvest-weight','year-observation','harvest-product','versions'].includes(document.activeElement?.id)&&stored===localStorage.getItem(KEY),
+    receive:d=>{
+      const raw=JSON.stringify(d);localStorage.setItem(KEY,raw);stored=raw;state=d;
+      selectedWeek=null;populateProducts();renderAll();if(activeView==='bilan')dashboard();
+    },apply:d=>{localStorage.setItem(KEY,JSON.stringify(d));location.reload()}});
 })();

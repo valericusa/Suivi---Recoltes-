@@ -1,8 +1,8 @@
 'use strict';
-window.initHarvestDrive=({read,valid,key,apply})=>{
+window.initHarvestDrive=({read,valid,key,apply,ready,receive})=>{
 const $=id=>document.getElementById(id), K=key+'-drive', undo=K+'-undo',root='https://www.googleapis.com/drive/v3/',folder='application/vnd.google-apps.folder';
 let cfg=JSON.parse(localStorage.getItem(K)||'null'),token='',until=0,busy=false,files=[],stale=false;
-const msg=(s,w=false)=>{$('sync').textContent=s;$('sync').className=w?'warn':''};
+const msg=(s,w=false)=>{$('sync').textContent=s;$('sync').className=w?'warn':'';$('cloudState').textContent=s;$('cloudLine').className=w?'warn':''};
 const fail=s=>{throw Error(s)};
 function paint(){
  $('remote').hidden=!cfg;$('forget').hidden=!cfg;$('undo').hidden=!localStorage.getItem(undo);
@@ -72,11 +72,11 @@ async function setup(create){
  c.name=await verify(c.folder);
  if(!confirm('Utiliser le dossier « '+c.name+' » de '+c.email+' sur '+c.device+' ?'))return msg('Configuration inchangée.');
  if(cfg?.folder===c.folder&&cfg.account===c.account&&cfg.id===c.id)Object.assign(c,{base:cfg.base,last:cfg.last});
- localStorage.setItem(K,JSON.stringify(c));cfg=c;paint();await compare(false)
+ pause();localStorage.setItem(K,JSON.stringify(c));cfg=c;paint();await compare(false)
 }
 const core=d=>({app:d.app,format:d.format,archive:d.archive,entries:d.entries,products:d.products,yearNotes:d.yearNotes||{}});
 async function hash(d){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(core(d))))),n=>n.toString(16).padStart(2,'0')).join('')}
-function save(){localStorage.setItem(K,JSON.stringify(cfg))}
+function save(){if(stale)fail('Recharge la page.');localStorage.setItem(K,JSON.stringify(cfg))}
 async function list(){
  const q="'"+cfg.folder+"' in parents and trashed=false and appProperties has { key='harvest' and value='v15' }";
  let page='',rows=[];
@@ -86,42 +86,140 @@ async function list(){
  rows.push(...p.files);page=p.nextPageToken
  }while(page);
  files=rows;$('versions').replaceChildren(...rows.map(f=>new Option(new Date(f.createdTime).toLocaleString('fr-FR')+' · '+f.appProperties.device+' · '+f.appProperties.count+' pesées',f.id)));
- if(!rows.length)$('versions').add(new Option('Aucune sauvegarde de la version 1.5',''));
+ if(!rows.length)$('versions').add(new Option('Aucune sauvegarde de Récoltes',''));
  $('take').disabled=!rows.length;
- const parents=new Set(rows.map(f=>f.appProperties.parent));
- return rows.filter(f=>!parents.has(f.id))
+ const parents=new Set(rows.flatMap(f=>[f.appProperties.parent,f.appProperties.other]));
+ const tips=rows.filter(f=>!parents.has(f.id));$('resolve16').hidden=tips.length!==2;return tips
 }
-async function compare(send){
- const snap=read();if(!valid(snap))fail('Données locales invalides. Envoi interrompu.');const h=await hash(snap),heads=await list(),top=heads[0],base=cfg.base;
- if(heads.length>1||(!top&&files.length))return msg('Conflit entre versions Drive. Envoi bloqué. Conserve une copie locale et compare les fichiers dans Drive.',true);
- if(top&&top.appProperties.sha===h){cfg.base={id:top.id,sha:h};save();return msg('À jour avec Drive · '+snap.entries.length+' pesées.')}
- if(top&&top.id!==base?.id){
-  if(base?.sha===h||(!base&&!snap.entries.length&&!Object.values(snap.yearNotes||{}).some(Boolean)))return msg('Version Drive disponible · '+top.appProperties.count+' pesées. Vérifie puis restaure si souhaité.',true);
-  return msg('Les deux copies diffèrent. Envoi bloqué. Exporte ton JSON local avant de choisir la version à conserver.',true)
+function guard(){
+ if(stale||localStorage.getItem(K)!==JSON.stringify(cfg))fail('Une autre fenêtre a modifié les données. Recharge cette page.');
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const conflict=()=>fail('Conflit de saisies. Envoi bloqué. Exporte ta copie locale puis compare les versions dans Sauvegarde.');
+function reconcile(base,left,right){
+ const choose=(x,y,z)=>same(y,z)||same(x,z)?y:same(x,y)?z:conflict();
+ function rows(x,y,z){
+  const maps=[x,y,z].map(r=>new Map(r.map(e=>[e.id,e])));
+  if(maps.some((m,i)=>m.size!==[x,y,z][i].length))conflict();
+  const added=new Set(y.filter(e=>e.date&&!maps[0].has(e.id)).map(e=>[e.date,e.product,e.grams].join(':')));
+  if(z.some(e=>e.date&&!maps[0].has(e.id)&&!maps[1].has(e.id)&&added.has([e.date,e.product,e.grams].join(':'))))conflict();
+  return [...new Set([...maps[2].keys(),...maps[1].keys(),...maps[0].keys()])].map(id=>choose(...maps.map(m=>m.get(id)))).filter(Boolean);
  }
- if(!top&&base)return msg('La sauvegarde de référence est introuvable. Vérifie le dossier Drive avant de continuer.',true);
- if(!send)return msg(top?'Modifications locales à sauvegarder.':'Aucune sauvegarde créée par cette version dans ce dossier. Les anciens JSON restent disponibles par restauration locale.');
- if(!top&&!confirm('Première sauvegarde de '+snap.entries.length+' pesées dans « '+cfg.name+' » sur '+cfg.email+' ?'))return msg('Envoi annulé.');
+ const out=core(right);
+ for(const k of ['entries','products'])out[k]=rows(base[k],left[k],right[k]);
+ out.archive=choose(base.archive,left.archive,right.archive);
+ out.yearNotes={};
+ for(const y of new Set([base,left,right].flatMap(d=>Object.keys(d.yearNotes||{})))){
+   const n=choose(base.yearNotes?.[y],left.yearNotes?.[y],right.yearNotes?.[y]);
+   if(n!==undefined)out.yearNotes[y]=n;
+ }
+ if(!valid(out))conflict();return out
+}
+async function getFile(f){
+ if(!f)conflict();
+ const d=await api('files/'+encodeURIComponent(f.id)+'?alt=media');
+ if(!valid(d)||await hash(d)!==f.appProperties.sha)fail('Fichier invalide ou modifié. Transfert bloqué.');
+ return core(d);
+}
+function follows(head,ancestor){
+ const seen=new Set(),pending=[head.id],byId=new Map(files.map(f=>[f.id,f]));
+ while(pending.length){
+  const id=pending.pop();if(id===ancestor)return true;
+  if(seen.has(id))continue;seen.add(id);
+  const p=byId.get(id)?.appProperties;if(p)pending.push(p.parent,p.other);
+ }
+ return false
+}
+function replaceLocal(old,next){
+ guard();
+ if(document.hidden||!same(old,read())||!ready())fail('Saisie en cours. Synchronisation différée.');
+ localStorage.setItem(undo,JSON.stringify(old));$('undo').hidden=false;receive(core(next))
+}
+async function compare(send,automatic=false,resolve=false){
+ const generation=epoch;
+ const initial=read();if(!valid(initial))fail('Données locales invalides. Transfert bloqué.');
+ const h=await hash(initial),heads=await list(),top=heads[0],base=cfg.base;
+ guard();if(generation!==epoch)return;
+ if(!same(initial,read()))fail('Nouvelles saisies en attente.');
+ if(heads.length>1){
+  if(heads.length!==2)return msg('Plusieurs versions simultanées. Envois suspendus. Garde les copies et compare les JSON.',true);
+  if(!resolve)return msg('Deux envois simultanés. Ouvre Sauvegarde pour tenter une fusion sans écrasement.',true);
+  const [one,two]=heads;
+  const ancestor=files.find(f=>follows(one,f.id)&&follows(two,f.id));
+  if(!ancestor)conflict();
+  const [origin,x,y]=await Promise.all([ancestor,one,two].map(getFile));
+  let merged=reconcile(origin,x,y);
+  if(h!==one.appProperties.sha&&h!==two.appProperties.sha&&h!==ancestor.appProperties.sha){
+    const ref=files.find(f=>f.id===base?.id&&f.appProperties.sha===base.sha);
+    if(!ref||![ancestor,one,two].some(f=>f.id===ref.id))conflict();
+    merged=reconcile(await getFile(ref),initial,merged);
+  }
+  if(!confirm('Fusionner les deux versions de '+one.appProperties.device+' et '+two.appProperties.device+' ? Résultat : '+merged.entries.length+' pesées. Les deux fichiers seront conservés.'))return msg('Fusion annulée.',true);
+  if(!same(initial,read())||!ready())fail('Termine la saisie avant la fusion.');
+  await upload(merged,await hash(merged),one,two,initial);return
+ }
+ if(resolve)return msg('Vérifie à nouveau les versions.');
+ if(!top&&(files.length||base))fail('La version de référence est introuvable. Vérifie le dossier.');
+ if(top&&top.appProperties.sha===h){
+  cfg.base={id:top.id,sha:h};save();return msg('À jour avec Drive · '+initial.entries.length+' pesées.')
+ }
+ if(!top){
+  if(!send||automatic)return msg('Première copie à confirmer avec « Sauvegarder sur Drive ».',true);
+  if(!confirm('Première sauvegarde de '+initial.entries.length+' pesées dans « '+cfg.name+' » sur '+cfg.email+' ?'))return msg('Envoi annulé.');
+ }else if(!base){
+  return msg('Version Drive disponible · '+top.appProperties.count+' pesées. Vérifie les deux copies avant toute restauration.',true);
+ }else if(top.id!==base.id){
+  if(!follows(top,base.id))conflict();
+  if(!automatic){
+   if(base.sha!==h)conflict();
+   return msg('Version Drive plus récente · '+top.appProperties.count+' pesées. Synchronise ou restaure cette version.',true);
+  }
+  const remote=await getFile(top);
+  let next=remote;
+  if(base.sha!==h){
+   const ref=files.find(f=>f.id===base.id&&f.appProperties.sha===base.sha);
+   next=reconcile(await getFile(ref),initial,remote)
+  }
+  const nextHash=await hash(next);
+  if(generation!==epoch)return;
+  replaceLocal(initial,next);
+  cfg.base={id:top.id,sha:top.appProperties.sha};save();
+  if(nextHash===top.appProperties.sha)return msg('Mise à jour reçue · '+next.entries.length+' pesées.');
+  return upload(next,nextHash,top)
+ }else if(top.appProperties.sha!==base.sha)conflict();
+ if(!send)return msg('Modifications locales à sauvegarder.',true);
+ return upload(initial,h,top)
+}
+async function upload(snap,h,top,other=null,initial=null){
+ guard();if(!same(initial||snap,read()))fail('Nouvelles saisies en attente.');
  const now=new Date(),properties={harvest:'v15',parent:top?.id||'root',sha:h,device:cfg.device,count:String(snap.entries.length)};
+ if(other)properties.other=other.id;
  const meta={name:'Recoltes_'+now.toISOString().replace(/[:.]/g,'-')+'_'+cfg.device.replace(/[^\w-]/g,'_')+'.json',parents:[cfg.folder],appProperties:properties};
  const boundary='harvest'+crypto.randomUUID();
  const part=d=>'--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(d)+'\r\n';
  if(stale||localStorage.getItem(K)!==JSON.stringify(cfg))fail('Configuration modifiée. Recharge la page.');
  const uploaded=await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,createdTime',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body:part(meta)+part({...core(snap),exportedAt:now.toISOString()})+'--'+boundary+'--'});
- cfg.base={id:uploaded.id,sha:h};cfg.last=new Date(uploaded.createdTime).toLocaleString('fr-FR');save();paint();
+ let current=read();
+ guard();
+ if(other){
+  if(!same(current,initial)||!ready())fail('Fusion enregistrée sur Drive. Vérifie les versions avant de poursuivre.');
+  replaceLocal(initial,snap);current=read()
+ }
+ cfg.base={id:uploaded.id,sha:h};cfg.last=new Date(uploaded.createdTime).toLocaleString('fr-FR');save();
+ $('target').textContent=[cfg.email,'Dossier · '+cfg.name,'Appareil · '+cfg.device,'Dernier envoi ici · '+cfg.last].join('\n');
  const latest=await list();
- if(latest.length!==1||latest[0].id!==uploaded.id)return msg('Fichier envoyé. Vérifie les versions avant une nouvelle sauvegarde.',true);
- msg(await hash(read())===h?'Sauvegarde confirmée sur Drive · '+cfg.last:'Copie envoyée. De nouvelles modifications restent à sauvegarder.')
+ if(latest.length!==1||latest[0].id!==uploaded.id)return msg('Envois concurrents. Vérifie les versions dans Sauvegarde.',true);
+ msg(same(read(),snap)?'Sauvegarde confirmée · '+snap.entries.length+' pesées · '+cfg.last:'Nouvelles modifications en attente.')
 }
 async function restore(){
- const id=$('versions').value,choice=files.find(f=>f.id===id);
+ const oldLocal=read();const id=$('versions').value,choice=files.find(f=>f.id===id);
  if(!choice)fail('Vérifie les versions avant de restaurer.');
  const heads=await list();if(!files.some(f=>f.id===id))fail('Version déplacée ou supprimée.');
  const d=await api('files/'+encodeURIComponent(id)+'?alt=media');
  if(!valid(d)||await hash(d)!==choice.appProperties.sha)fail('Fichier invalide ou modifié. Restauration bloquée.');
  if(stale)fail('Recharge la page avant de restaurer.');
  if(!confirm('Restaurer '+d.entries.length+' pesées de '+choice.appProperties.device+' du '+new Date(choice.createdTime).toLocaleString('fr-FR')+' ? Les '+read().entries.length+' pesées et les notes locales seront remplacées. Une copie de secours sera conservée sur cet appareil.'))return msg('Restauration annulée.');
- localStorage.setItem(undo,JSON.stringify(read()));
+ if(!same(oldLocal,read()))fail('Saisie modifiée. Restauration annulée.');pause();localStorage.setItem(undo,JSON.stringify(read()));
  if(heads.length===1){cfg.base={id:heads[0].id,sha:heads[0].appProperties.sha};save()}
  apply(core(d))
 }
@@ -129,12 +227,58 @@ async function run(action){
  if(busy)return;
  if(stale)return msg('Une autre fenêtre a changé les données. Recharge cette page.',true);
  busy=true;msg('Communication avec Google…');
- try{await action()}catch(e){msg(e.name==='TypeError'||e.name==='TimeoutError'?'Opération non confirmée. Vérifie ta connexion puis les versions sur Drive.':e.message,true)}finally{busy=false}
+ try{await action()}catch(e){msg(e.name==='TypeError'||e.name==='TimeoutError'?'Opération non confirmée. Vérifie ta connexion puis les versions sur Drive.':e.message,true)}finally{busy=false;refresh();if(again){again=false;later(1000)}}
 }
 for(const id of ['check','take','send'])$(id).onclick=()=>run(async()=>{await login(cfg);await verify(cfg.folder);if(id==='take')await restore();else await compare(id==='send')});
 $('pick').onclick=()=>run(()=>setup(false));$('create').onclick=()=>run(()=>setup(true));
-$('forget').onclick=()=>{if(!busy&&confirm('Oublier les réglages Drive ici ? Les fichiers resteront sur Drive.')){localStorage.removeItem(K);token='';cfg=null;paint()}};
-$('undo').onclick=()=>{if(!busy&&!stale&&confirm('Revenir aux données précédant la restauration Drive ?')){const old=JSON.parse(localStorage.getItem(undo));if(valid(old)){localStorage.setItem(undo,JSON.stringify(read()));apply(core(old))}}};
-window.addEventListener('storage',e=>{if([K,key,null].includes(e.key)){stale=true;msg('Données modifiées ailleurs. Recharge la page.',true)}});
-document.querySelector('[data-view="donnees"]').addEventListener('click',()=>{if(cfg&&until>Date.now()&&token)$('check').click();else if(cfg)msg('Vérifie les versions pour actualiser le statut.')});
+$('forget').onclick=()=>{if(!busy&&confirm('Oublier les réglages Drive ici ? Les fichiers resteront sur Drive.')){pause();localStorage.removeItem(K);token='';cfg=null;paint();refresh()}};
+$('undo').onclick=()=>{if(!busy&&!stale&&confirm('Revenir aux données précédant la restauration Drive ?')){const old=JSON.parse(localStorage.getItem(undo));if(valid(old)){pause();localStorage.setItem(undo,JSON.stringify(read()));apply(core(old))}}};
+window.addEventListener('storage',e=>{if([K,key,autoKey,null].includes(e.key)){stale=true;msg('Données modifiées ailleurs. Recharge la page.',true)}});
+const autoKey=K+'-automatic';
+let timer=0,again=false,epoch=0;
+const active=()=>cfg&&localStorage.getItem(autoKey)==='yes';
+const session=()=>token&&until>Date.now()&&login.client===cfg?.id;
+function refresh(){
+ $('cloudLine').hidden=!cfg;$('auto16').checked=!!active();
+ $('now').textContent=session()?'Synchroniser':'Connecter Drive'
+}
+function pause(){
+ epoch++;clearTimeout(timer);again=false;localStorage.setItem(autoKey,'no');refresh()
+}
+function later(ms=5000){
+ clearTimeout(timer);if(!active()||stale)return;
+ timer=setTimeout(()=>{if(active())sync(false)},ms)
+}
+async function sync(user){
+ if(stale)return msg('Recharge cette page après modification dans une autre fenêtre.',true);
+ if(!cfg||(!user&&(!active()||document.hidden)))return;
+ if(busy){again=true;return}
+ if(!navigator.onLine)return msg('Hors ligne · données conservées ici.',true);
+ if(!user&&!session()){refresh();return msg('Appuie sur Connecter Drive pour reprendre la synchronisation.',true)}
+ const before=epoch;
+ await run(async()=>{
+  await login(cfg);await verify(cfg.folder);
+  if(epoch===before)await compare(true,true)
+ })
+}
+function changed(){
+ if(!cfg)return;
+ msg(active()?'Enregistré ici · en attente de Drive':'Modifications locales · envoi manuel',true);later()
+}
+$('auto16').onchange=()=>{
+ if($('auto16').checked){localStorage.setItem(autoKey,'yes');refresh();sync(true)}
+ else{pause();msg('Mode manuel. Les envois déjà lancés peuvent se terminer.')}
+};
+$('now').onclick=()=>sync(true);
+$('resolve16').onclick=()=>run(async()=>{await login(cfg);await verify(cfg.folder);await compare(true,false,true)});
+window.addEventListener('harvestChange',changed);
+window.addEventListener('pauseHarvest',pause);
+window.addEventListener('online',()=>{if(cfg)preload();later(500)});
+window.addEventListener('offline',()=>{if(cfg)msg('Hors ligne · données conservées ici.',true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)later(300)});
+window.addEventListener('pageshow',()=>later(300));
+setInterval(()=>{if(active()&&!document.hidden&&!busy&&session()&&!$('versions').matches(':focus')&&$('view-donnees').hidden)sync(false);else{refresh();if(active()&&!session()&&!busy&&!document.hidden)msg('Connecte Drive pour reprendre la synchronisation.',true)}},60000);
+refresh();
+if(cfg){preload();msg(active()?'Connecte Drive pour reprendre le mode automatique.':'Mode manuel · active le mode automatique dans Sauvegarde.');later(300)}
+document.querySelector('[data-view="donnees"]').addEventListener('click',()=>{if(cfg&&session())$('check').click();else if(cfg)msg('Connecte Drive pour vérifier les versions.')});
 };
