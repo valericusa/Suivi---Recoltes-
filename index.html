@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="./styles.css">
   <title>Suivi Récoltes</title>
   <script defer src="./history-data.js"></script>
-  <script defer src="./app.js?v=1.4.1"></script>
+  <script defer src="./drive.js"></script>
+  <script defer src="./app.js?v=1.5.0"></script>
 </head>
 <body>
   <div class="shell">
@@ -84,14 +85,39 @@
       </section>
       <section id="view-donnees" class="view" hidden>
         <div class="section-title"><div><h2>Sauvegarde</h2></div></div>
+        <div class="panel drive" id="drive">
+          <h3>Google Drive</h3>
+          <div id="target"></div>
+          <p id="sync" role="status">Vérification en attente.</p>
+          <div id="remote" hidden>
+            <button class="button-primary" id="send">Sauvegarder sur Drive</button>
+            <button class="button-secondary" id="check">Vérifier les versions</button>
+            <label for="versions">Historique des sauvegardes Drive</label>
+            <select id="versions"></select>
+            <button class="button-secondary" id="take">Restaurer la version choisie</button>
+          </div>
+          <details id="settings"><summary>Configurer Google Drive</summary>
+            <p>Origine à autoriser dans Google Cloud<br><strong id="origin"></strong></p>
+            <label>Identifiant client OAuth Web<input id="cid" autocomplete="off" placeholder="…apps.googleusercontent.com"></label>
+            <label>Nom de cet appareil<input id="device" maxlength="24" placeholder="Pixel ou Tablette"></label>
+            <label>Clé Google Picker restreinte à ce site<input id="pickerKey" type="password" autocomplete="off" placeholder="Pour choisir un dossier existant"></label>
+            <p>Ne saisis jamais ton mot de passe Google ni un secret client.</p>
+            <button class="button-primary" id="pick">Choisir mon dossier Récoltes</button>
+            <button class="button-secondary" id="create">Créer un dossier dédié dans Mon Drive</button>
+            <button class="button-secondary" id="forget">Oublier la connexion sur cet appareil</button>
+          </details>
+          <button class="button-secondary" id="undo" hidden>Récupérer la copie avant restauration</button>
+          <p>Chaque sauvegarde crée un fichier JSON distinct. La vérification compare les versions sans remplacer tes saisies.</p>
+        </div>
+        <h3>Fichiers locaux</h3>
         <div class="panel backup-actions">
-          <button id="share-backup" class="button-primary" type="button">💾 Sauvegarde</button>
-          <button id="restore-backup" class="button-secondary" type="button">📥 Restauration</button>
+          <button id="share-backup" class="button-primary" type="button">💾 Exporter un fichier JSON</button>
+          <button id="restore-backup" class="button-secondary" type="button">📥 Restaurer un fichier JSON</button>
           <input id="restore-file" type="file" accept=".json,application/json" hidden>
         </div>
       </section>
     </main>
-    <footer>Suivi Récoltes · Version 1.4.1 · Gratuit · Fonctionne hors connexion après installation</footer>
+    <footer>Suivi Récoltes · Version 1.5.0 · Gratuit · Fonctionne hors connexion après installation</footer>
   </div>
   <section id="annual-print" aria-label="Bilan annuel imprimable"></section>
 </body>

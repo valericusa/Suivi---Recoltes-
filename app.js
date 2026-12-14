@@ -357,4 +357,5 @@
     if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   }
   start();
+  window.initHarvestDrive?.({read:()=>clone(state),valid:isValidState,key:KEY,apply:d=>{localStorage.setItem(KEY,JSON.stringify(d));location.reload()}});
 })();

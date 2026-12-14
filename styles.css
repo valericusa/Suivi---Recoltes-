@@ -56,3 +56,6 @@ textarea:focus-visible{outline:3px solid #9cce8c;outline-offset:2px}
   #annual-print thead,#annual-print tfoot,#annual-print .annual-sum{background:#e8f0e9;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #annual-print tfoot th{border-top:2px solid #225b43}
 }
+.drive{max-width:660px;margin:0 auto 24px;overflow-wrap:anywhere}
+.drive [hidden]{display:none!important}.drive p,.drive label{font-size:15px}.drive label{display:block;font-weight:650;margin-top:16px}.drive input,.drive select{display:block;width:100%;margin-top:5px;border:1px solid #bacfc0;padding:12px;border-radius:10px;font-weight:400;background:white;color:var(--text);font-size:16px}
+.drive summary{color:var(--forest);font-weight:750;cursor:pointer;padding:14px 0}.drive button{margin-top:10px}.drive button:disabled{opacity:.55}.drive details{margin-top:16px;border-top:1px solid var(--line)}#sync{padding:14px;border-radius:12px;background:var(--mint);font-weight:650}#sync.warn{background:#fff1d9;color:#703e09}#target{white-space:pre-line;font-size:15px}
