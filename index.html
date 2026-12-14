@@ -8,11 +8,11 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=1.6.0">
+  <link rel="stylesheet" href="./styles.css?v=1.6.1">
   <title>Suivi Récoltes</title>
   <script defer src="./history-data.js"></script>
-  <script defer src="./drive.js?v=1.6.0"></script>
-  <script defer src="./app.js?v=1.6.0"></script>
+  <script defer src="./drive.js?v=1.6.1"></script>
+  <script defer src="./app.js?v=1.6.1"></script>
 </head>
 <body>
   <div class="shell">
@@ -27,7 +27,7 @@
       <button type="button" data-view="donnees" class="nav-btn">💾 Sauvegarde</button>
       <button type="button" data-view="bilan" class="nav-btn">📈 Comparer</button>
     </nav>
-    <div id="cloudLine" hidden><span id="cloudState" role="status"></span><button id="now">Synchroniser</button></div>
+    <div id="cloudLine" hidden><div class="signalText"><strong id="cloudState" role="status"></strong><small id="cloudTime"></small></div><button id="now">Synchroniser</button></div>
     <main>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
 
@@ -142,7 +142,7 @@
         </div>
       </section>
     </main>
-    <footer>Suivi Récoltes · Version 1.6.0 · Gratuit · Fonctionne hors connexion après installation</footer>
+    <footer>Suivi Récoltes · Version 1.6.1 · Gratuit · Fonctionne hors connexion après installation</footer>
   </div>
   <section id="annual-print" aria-label="Bilan annuel imprimable"></section>
 </body>

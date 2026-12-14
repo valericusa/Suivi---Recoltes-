@@ -2,7 +2,36 @@
 window.initHarvestDrive=({read,valid,key,apply,ready,receive})=>{
 const $=id=>document.getElementById(id), K=key+'-drive', undo=K+'-undo',root='https://www.googleapis.com/drive/v3/',folder='application/vnd.google-apps.folder';
 let cfg=JSON.parse(localStorage.getItem(K)||'null'),token='',until=0,busy=false,files=[],stale=false;
-const msg=(s,w=false)=>{$('sync').textContent=s;$('sync').className=w?'warn':'';$('cloudState').textContent=s;$('cloudLine').className=w?'warn':''};
+let dirty=false;
+function stamp(date){
+ const t=new Date(date);
+ if(!Number.isFinite(t.getTime()))return '';
+ return (t.toDateString()===new Date().toDateString()?'':t.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' · ')+t.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+}
+function light(color,title){
+ const row=$('cloudLine');
+ row.className='signal-'+color;
+ $('cloudState').textContent=title;
+ const last=cfg?.last;
+ $('cloudTime').textContent=last?'Dernier envoi · '+last:'';
+ row.title=$('sync').textContent;
+}
+function msg(s,w=false,kind=''){
+ $('sync').textContent=s;$('sync').className=w?'warn':'';
+ if(stale)return light('red','Page à recharger');
+ if(!navigator.onLine)return light('amber',dirty?'Hors ligne · en attente':'Hors ligne');
+ if(kind==='busy')return light('blue','Synchronisation…');
+ if(kind==='error')return light('red',/Conflit/.test(s)?'Conflit · voir Sauvegarde':!token?'Connexion nécessaire':'Échec · voir Sauvegarde');
+ if(kind==='ok'){
+   dirty=false;light('green','Synchronisé à '+stamp(Date.now()));return;
+ }
+ if(kind==='pending')return light('amber','Sauvegarde en attente');
+ if(/simultanés|simultanées|concurrents/.test(s))return light('red','Conflit · voir Sauvegarde');
+ if(/Version Drive/.test(s))return light('amber','Mise à jour disponible');
+ if(/Modifications locales|en attente|Première copie/.test(s))return light('amber','Sauvegarde en attente');
+ if(/Connecte Drive|Connecter Drive/.test(s))return light('red',dirty?'Reconnecter · en attente':'Connexion nécessaire');
+ light('amber',dirty?'Sauvegarde en attente':s.startsWith('Mode manuel')?'Mode manuel':'Vérification nécessaire');
+}
 const fail=s=>{throw Error(s)};
 function paint(){
  $('remote').hidden=!cfg;$('forget').hidden=!cfg;$('undo').hidden=!localStorage.getItem(undo);
@@ -139,7 +168,7 @@ async function compare(send,automatic=false,resolve=false){
  const generation=epoch;
  const initial=read();if(!valid(initial))fail('Données locales invalides. Transfert bloqué.');
  const h=await hash(initial),heads=await list(),top=heads[0],base=cfg.base;
- guard();if(generation!==epoch)return;
+ guard();if(generation!==epoch)return msg('Mode manuel. Vérifie les versions.');
  if(!same(initial,read()))fail('Nouvelles saisies en attente.');
  if(heads.length>1){
   if(heads.length!==2)return msg('Plusieurs versions simultanées. Envois suspendus. Garde les copies et compare les JSON.',true);
@@ -161,7 +190,7 @@ async function compare(send,automatic=false,resolve=false){
  if(resolve)return msg('Vérifie à nouveau les versions.');
  if(!top&&(files.length||base))fail('La version de référence est introuvable. Vérifie le dossier.');
  if(top&&top.appProperties.sha===h){
-  cfg.base={id:top.id,sha:h};save();return msg('À jour avec Drive · '+initial.entries.length+' pesées.')
+  cfg.base={id:top.id,sha:h};save();return msg('À jour avec Drive · '+initial.entries.length+' pesées.',false,'ok')
  }
  if(!top){
   if(!send||automatic)return msg('Première copie à confirmer avec « Sauvegarder sur Drive ».',true);
@@ -181,10 +210,10 @@ async function compare(send,automatic=false,resolve=false){
    next=reconcile(await getFile(ref),initial,remote)
   }
   const nextHash=await hash(next);
-  if(generation!==epoch)return;
+  if(generation!==epoch)return msg('Mode manuel. Vérifie les versions.');
   replaceLocal(initial,next);
   cfg.base={id:top.id,sha:top.appProperties.sha};save();
-  if(nextHash===top.appProperties.sha)return msg('Mise à jour reçue · '+next.entries.length+' pesées.');
+  if(nextHash===top.appProperties.sha)return msg('Mise à jour reçue · '+next.entries.length+' pesées.',false,'ok');
   return upload(next,nextHash,top)
  }else if(top.appProperties.sha!==base.sha)conflict();
  if(!send)return msg('Modifications locales à sauvegarder.',true);
@@ -209,7 +238,7 @@ async function upload(snap,h,top,other=null,initial=null){
  $('target').textContent=[cfg.email,'Dossier · '+cfg.name,'Appareil · '+cfg.device,'Dernier envoi ici · '+cfg.last].join('\n');
  const latest=await list();
  if(latest.length!==1||latest[0].id!==uploaded.id)return msg('Envois concurrents. Vérifie les versions dans Sauvegarde.',true);
- msg(same(read(),snap)?'Sauvegarde confirmée · '+snap.entries.length+' pesées · '+cfg.last:'Nouvelles modifications en attente.')
+ if(same(read(),snap))msg('Sauvegarde confirmée · '+snap.entries.length+' pesées · '+cfg.last,false,'ok');else msg('Nouvelles modifications en attente.',true,'pending')
 }
 async function restore(){
  const oldLocal=read();const id=$('versions').value,choice=files.find(f=>f.id===id);
@@ -226,12 +255,12 @@ async function restore(){
 async function run(action){
  if(busy)return;
  if(stale)return msg('Une autre fenêtre a changé les données. Recharge cette page.',true);
- busy=true;msg('Communication avec Google…');
- try{await action()}catch(e){msg(e.name==='TypeError'||e.name==='TimeoutError'?'Opération non confirmée. Vérifie ta connexion puis les versions sur Drive.':e.message,true)}finally{busy=false;refresh();if(again){again=false;later(1000)}}
+ busy=true;refresh();msg('Communication avec Google…',false,'busy');
+ try{await action()}catch(e){msg(e.name==='TypeError'||e.name==='TimeoutError'?'Opération non confirmée. Vérifie ta connexion puis les versions sur Drive.':e.message,true,/Saisie en cours|Nouvelles saisies/.test(e.message)?'pending':'error')}finally{busy=false;refresh();if(again){again=false;later(1000)}}
 }
 for(const id of ['check','take','send'])$(id).onclick=()=>run(async()=>{await login(cfg);await verify(cfg.folder);if(id==='take')await restore();else await compare(id==='send')});
 $('pick').onclick=()=>run(()=>setup(false));$('create').onclick=()=>run(()=>setup(true));
-$('forget').onclick=()=>{if(!busy&&confirm('Oublier les réglages Drive ici ? Les fichiers resteront sur Drive.')){pause();localStorage.removeItem(K);token='';cfg=null;paint();refresh()}};
+$('forget').onclick=()=>{if(!busy&&confirm('Oublier les réglages Drive ici ? Les fichiers resteront sur Drive.')){pause();localStorage.removeItem(K);token='';cfg=null;dirty=false;paint();refresh()}};
 $('undo').onclick=()=>{if(!busy&&!stale&&confirm('Revenir aux données précédant la restauration Drive ?')){const old=JSON.parse(localStorage.getItem(undo));if(valid(old)){pause();localStorage.setItem(undo,JSON.stringify(read()));apply(core(old))}}};
 window.addEventListener('storage',e=>{if([K,key,autoKey,null].includes(e.key)){stale=true;msg('Données modifiées ailleurs. Recharge la page.',true)}});
 const autoKey=K+'-automatic';
@@ -239,6 +268,7 @@ let timer=0,again=false,epoch=0;
 const active=()=>cfg&&localStorage.getItem(autoKey)==='yes';
 const session=()=>token&&until>Date.now()&&login.client===cfg?.id;
 function refresh(){
+ $('now').disabled=busy;
  $('cloudLine').hidden=!cfg;$('auto16').checked=!!active();
  $('now').textContent=session()?'Synchroniser':'Connecter Drive'
 }
@@ -262,6 +292,7 @@ async function sync(user){
  })
 }
 function changed(){
+ dirty=true;
  if(!cfg)return;
  msg(active()?'Enregistré ici · en attente de Drive':'Modifications locales · envoi manuel',true);later()
 }
@@ -273,11 +304,11 @@ $('now').onclick=()=>sync(true);
 $('resolve16').onclick=()=>run(async()=>{await login(cfg);await verify(cfg.folder);await compare(true,false,true)});
 window.addEventListener('harvestChange',changed);
 window.addEventListener('pauseHarvest',pause);
-window.addEventListener('online',()=>{if(cfg)preload();later(500)});
+window.addEventListener('online',()=>{if(cfg){preload();msg('Vérification nécessaire.');later(500)}});
 window.addEventListener('offline',()=>{if(cfg)msg('Hors ligne · données conservées ici.',true)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)later(300)});
 window.addEventListener('pageshow',()=>later(300));
-setInterval(()=>{if(active()&&!document.hidden&&!busy&&session()&&!$('versions').matches(':focus')&&$('view-donnees').hidden)sync(false);else{refresh();if(active()&&!session()&&!busy&&!document.hidden)msg('Connecte Drive pour reprendre la synchronisation.',true)}},60000);
+setInterval(()=>{if(active()&&!document.hidden&&!busy&&session()&&!$('versions').matches(':focus')&&$('view-donnees').hidden)sync(false);else{refresh();if(cfg&&!session()&&!busy&&!document.hidden&&(active()||$('cloudLine').className==='signal-green'))msg('Connecte Drive pour reprendre la synchronisation.',true)}},60000);
 refresh();
 if(cfg){preload();msg(active()?'Connecte Drive pour reprendre le mode automatique.':'Mode manuel · active le mode automatique dans Sauvegarde.');later(300)}
 document.querySelector('[data-view="donnees"]').addEventListener('click',()=>{if(cfg&&session())$('check').click();else if(cfg)msg('Connecte Drive pour vérifier les versions.')});

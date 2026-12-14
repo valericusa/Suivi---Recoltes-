@@ -89,3 +89,18 @@ textarea:focus-visible{outline:3px solid #9cce8c;outline-offset:2px}
 #rank16 b{float:right}#rank16 i{display:block;height:7px;background:#23805b;border-radius:6px;margin-top:8px}
 #more16{width:100%}
 @media(max-width:760px){.nav-btn{overflow-wrap:anywhere;padding:8px 0}.nav{grid-template-columns:repeat(6,1fr)}.nav-btn{grid-column:span 2;font-size:14px}.nav-btn:nth-child(n+4){grid-column:span 3}#filters16{grid-template-columns:repeat(2,minmax(0,1fr))}.pair16{display:block}#chart16{height:166px;margin-left:35px}#cloudLine{flex-wrap:wrap}#cloudState{flex:1;min-width:130px}#tot16 b{font-size:clamp(14px,4.2vw,22px)}}
+#cloudLine{--led:#d58203;--soft:#fff6e2;--ink:#744407;position:sticky;top:6px;z-index:10;display:flex;flex-wrap:nowrap;gap:12px;padding:10px 12px 10px 16px;background:var(--soft);color:var(--ink);border:1px solid #163f3217;box-shadow:0 4px 14px #143f3010}
+#cloudLine.signal-green{--led:#139653;--soft:#eaf7ef;--ink:#135634}
+#cloudLine.signal-red{--led:#d3413d;--soft:#fff0ee;--ink:#90271f}
+#cloudLine.signal-blue{--led:#1976cf;--soft:#eaf4ff;--ink:#14538c}
+#cloudLine:before{content:'';flex:none;width:13px;height:13px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#ffffffcc 0%,transparent 42%),var(--led);box-shadow:0 0 0 4px color-mix(in srgb,var(--led) 15%,transparent),inset 0 -2px 3px #0002}
+#cloudLine .signalText{flex:1;min-width:0;line-height:1.32}
+#cloudState{display:block;min-width:0;font-size:15px}
+#cloudTime{display:block;font-size:13px;font-weight:500;margin-top:3px}
+#cloudTime:empty{display:none}
+#cloudLine #now{font-size:14px;min-height:44px;background:var(--ink);padding:9px 12px;max-width:40%}
+#cloudLine #now:disabled{opacity:.68}
+@media(prefers-reduced-motion:no-preference){#cloudLine.signal-blue:before{animation:pulseDrive 1.15s ease-in-out infinite alternate}}
+@keyframes pulseDrive{to{opacity:.5;transform:scale(.8)}}
+@media(max-width:440px){#cloudLine{gap:9px;padding:9px 8px 9px 12px}#cloudState{font-size:14px}#cloudLine #now{font-size:13px;padding:8px}#cloudTime{font-size:12px}}
+@media print{#cloudLine{display:none!important}}
